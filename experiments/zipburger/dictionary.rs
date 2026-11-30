@@ -81,3 +81,42 @@ mod indexed_tests{
         assert!(beneficial(2,4));assert!(!beneficial(4,4));
     }
 }
+
+pub fn index_width(bases:usize)->Option<usize>{
+    if bases==0 {None} else if bases<=256 {Some(1)} else if bases<=65536 {Some(2)} else if (bases-1)<=u32::MAX as usize {Some(4)} else {None}
+}
+pub fn adaptive_size(bases:usize,blocks:usize)->Option<usize>{
+    bases.checked_mul(16)?.checked_add(blocks.checked_mul(index_width(bases)?+1)?)
+}
+pub fn pack_refs(refs:&[BlockRef],bases:usize,out:&mut [u8])->Option<()>{
+    let w=index_width(bases)?;
+    if out.len()!=refs.len().checked_mul(w+1)? || refs.iter().any(|r|r.basis as usize>=bases || r.scale==255){return None;}
+    for (r,d) in refs.iter().zip(out.chunks_exact_mut(w+1)){
+        d[..w].copy_from_slice(&r.basis.to_le_bytes()[..w]);d[w]=r.scale;
+    }
+    Some(())
+}
+pub fn unpack_ref(bytes:&[u8],bases:usize)->Option<BlockRef>{
+    let w=index_width(bases)?;
+    if bytes.len()!=w+1 || bytes[w]==255{return None;}
+    let mut raw=[0u8;4];raw[..w].copy_from_slice(&bytes[..w]);
+    let basis=u32::from_le_bytes(raw);
+    if basis as usize>=bases{return None;}
+    Some(BlockRef{basis,scale:bytes[w]})
+}
+#[cfg(test)]
+mod packing_tests{
+    use super::*;
+    #[test] fn widths(){
+        for (n,w) in [(1,1),(256,1),(257,2),(65536,2),(65537,4)]{
+            assert_eq!(index_width(n),Some(w));
+            let r=BlockRef{basis:(n-1) as u32,scale:127};
+            let mut b=[0u8;5];
+            pack_refs(core::slice::from_ref(&r),n,&mut b[..w+1]).unwrap();
+            let q=unpack_ref(&b[..w+1],n).unwrap();
+            assert_eq!((q.basis,q.scale),(r.basis,r.scale));
+        }
+        assert_eq!(adaptive_size(1,2),Some(20));
+        assert!(unpack_ref(&[1,127],1).is_none());
+    }
+}
