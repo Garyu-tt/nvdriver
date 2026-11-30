@@ -4,3 +4,4 @@ mod header;
 pub use header::{header, Error, Header};
 pub mod frame;
 pub mod gemv;
+pub mod mxfp4;
