@@ -6,3 +6,4 @@ pub mod frame;
 pub mod gemv;
 pub mod mxfp4;
 pub mod dictionary;
+pub mod segment;
