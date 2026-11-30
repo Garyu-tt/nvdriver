@@ -1,0 +1,16 @@
+name: ZipBurger R01
+on:
+  push:
+    branches: [experiment/zipburger-memory-r01]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustc --edition=2021 --crate-type lib experiments/zipburger/lib.rs -o /tmp/libzipburger.rlib
+      - run: rustc --edition=2021 --test experiments/zipburger/lib.rs -o /tmp/zipburger-tests && /tmp/zipburger-tests
