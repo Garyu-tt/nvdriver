@@ -33,3 +33,33 @@ mod tests {
         assert_eq!(p[0],1);assert_eq!(p[8],2);
     }
 }
+
+/// Reference matrix-vector product over contiguous GGUF MXFP4 rows.
+/// No dense weight buffer. Validate all input before modifying output.
+pub fn gguf_gemv(weights: &[u8], rows: usize, cols: usize, x: &[f64], out: &mut [f64]) -> Option<()> {
+    if rows == 0 || cols == 0 || cols % 32 != 0 || x.len() != cols || out.len() != rows { return None; }
+    let stride = (cols / 32).checked_mul(BLOCK_BYTES)?;
+    if weights.len() != rows.checked_mul(stride)? || x.iter().any(|v| !v.is_finite()) || weights.chunks_exact(17).any(|b| b[0] == 255) { return None; }
+    for (row, y) in weights.chunks_exact(stride).zip(out.iter_mut()) {
+        let mut sum = 0.0;
+        for (block, input) in row.chunks_exact(17).zip(x.chunks_exact(32)) {
+            sum += gguf_block_dot(block, input)?;
+        }
+        *y = sum;
+    }
+    Some(())
+}
+#[cfg(test)]
+mod matrix_tests {
+    use super::*;
+    #[test] fn two_rows_two_blocks() {
+        let mut w = [0u8;68];
+        for b in w.chunks_exact_mut(17) { b[0]=127; b[1]=0x11; }
+        let x=[1.0;64]; let mut y=[0.0;2];
+        assert_eq!(gguf_gemv(&w,2,64,&x,&mut y),Some(()));
+        assert_eq!(y,[2.0,2.0]);
+        w[51]=255;
+        assert_eq!(gguf_gemv(&w,2,64,&x,&mut y),None);
+        assert_eq!(y,[2.0,2.0]);
+    }
+}
