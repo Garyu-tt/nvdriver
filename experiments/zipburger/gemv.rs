@@ -35,7 +35,7 @@ mod tests {
     #[test] fn shared_root() {
         let mut b=[0u8;73];b[..4].copy_from_slice(b"ZBG2");b[4]=1;b[8]=2;b[12]=1;b[16]=2;
         b[56..].copy_from_slice(&[2,3,1,1,1,0,0,0,2,1,0,255,255,0,0,0,0]);
-        // One row consumes 13 bytes after the root table; trailing bytes rejected.
+        // One row consumes 11 bytes after the root table; trailing bytes rejected.
         let mut y=[0];let mut s=[0];
         assert!(gemv(&b,&[4,5],&mut y,&mut s).is_err());
         gemv(&b[..69],&[4,5],&mut y,&mut s).unwrap();
