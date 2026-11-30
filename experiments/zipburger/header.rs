@@ -1,5 +1,4 @@
 //! Experimental ZipBurger R02 header reader; not wired into the driver.
-#![no_std]
 pub const MAX_ELEMENTS: usize = 2_097_152;
 #[derive(Debug, PartialEq, Eq)]
 pub enum Error { Header, Bounds, Length }
