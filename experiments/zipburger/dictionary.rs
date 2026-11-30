@@ -34,3 +34,50 @@ mod tests {
         assert_eq!(packed_size(1,2),Some(26));
     }
 }
+
+/// Caller-owned open-addressed index. Zero means empty, otherwise basis index + 1.
+/// Keep load <= 50%. Exact comparison resolves hash collisions.
+pub fn encode_indexed(weights:&[u8], bases:&mut [[u8;16]], refs:&mut [BlockRef], slots:&mut [u32])->Option<usize>{
+    if weights.len()%17!=0 || refs.len()!=weights.len()/17 || !slots.len().is_power_of_two() || slots.len()<2 || weights.chunks_exact(17).any(|b|b[0]==255){return None;}
+    slots.fill(0);
+    let mut used=0usize;
+    for (b,r) in weights.chunks_exact(17).zip(refs.iter_mut()){
+        let mut hash=0xcbf29ce484222325u64;
+        for &v in &b[1..]{hash=(hash ^ v as u64).wrapping_mul(0x100000001b3);}
+        let mut p=hash as usize & (slots.len()-1);
+        let k=loop{
+            let entry=slots[p];
+            if entry==0{
+                if used>=bases.len() || used>=slots.len()/2 || used>=u32::MAX as usize{return None;}
+                bases[used].copy_from_slice(&b[1..]);
+                slots[p]=(used+1) as u32;
+                used+=1;
+                break used-1;
+            }
+            let k=(entry-1) as usize;
+            if bases[k].as_slice()==&b[1..]{break k;}
+            p=(p+1)&(slots.len()-1);
+        };
+        *r=BlockRef{basis:k as u32,scale:b[0]};
+    }
+    Some(used)
+}
+/// True only when the serialized dictionary payload is strictly smaller.
+pub fn beneficial(bases:usize,blocks:usize)->bool{
+    match (packed_size(bases,blocks),blocks.checked_mul(17)){(Some(a),Some(b))=>a<b,_=>false}
+}
+#[cfg(test)]
+mod indexed_tests{
+    use super::*;
+    #[test] fn matches_linear(){
+        let mut w=[0u8;68];w[0]=127;w[17]=128;w[34]=127;w[51]=126;w[35]=1;
+        let mut a=[[0;16];4];let mut b=a;
+        let mut ra=core::array::from_fn::<_,4,_>(|_|BlockRef{basis:0,scale:0});
+        let mut rb=core::array::from_fn::<_,4,_>(|_|BlockRef{basis:0,scale:0});
+        assert_eq!(encode(&w,&mut a,&mut ra),Some(2));
+        assert_eq!(encode_indexed(&w,&mut b,&mut rb,&mut [0;8]),Some(2));
+        assert_eq!(a,b);
+        for (a,b) in ra.iter().zip(rb.iter()){assert_eq!((a.basis,a.scale),(b.basis,b.scale));}
+        assert!(beneficial(2,4));assert!(!beneficial(4,4));
+    }
+}
