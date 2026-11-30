@@ -1,12 +1,17 @@
 //! Direct R02 integer GEMV. Caller supplies output and root scratch buffers.
 //! Structural validation is not cryptographic integrity verification.
 use crate::{frame::Frame, Error};
-pub fn gemv(bytes: &[u8], x: &[i32], out: &mut [i64], scratch: &mut [i64]) -> Result<(), Error> {
-    let f=Frame::parse(bytes)?;
-    let h=&f.shape;
+pub struct ValidatedGraph<'a> { frame: Frame<'a>, bytes: &'a [u8] }
+impl<'a> ValidatedGraph<'a> {
+    pub fn new(bytes: &'a [u8]) -> Result<Self, Error> {
+        let frame=Frame::parse(bytes)?;
+        for r in 0..frame.shape.rows {for c in 0..frame.shape.cols {frame.cell(r,c)?;}}
+        Ok(Self {frame,bytes})
+    }
+    pub fn gemv(&self, x: &[i32], out: &mut [i64], scratch: &mut [i64]) -> Result<(), Error> {
+    let bytes=self.bytes;
+    let h=&self.frame.shape;
     if x.len()!=h.cols || out.len()!=h.rows || scratch.len()<h.roots {return Err(Error::Bounds);}
-    // Validate decoded range before arithmetic. No dense allocation.
-    for r in 0..h.rows {for c in 0..h.cols {f.cell(r,c)?;}}
     let dot=|row:&[u8]| -> i64 {row.iter().zip(x).map(|(&a,&b)| (a as i8 as i64)*(b as i64)).sum()};
     for k in 0..h.roots {scratch[k]=dot(&bytes[56+k*h.cols..56+(k+1)*h.cols]);}
     let mut p=56+h.roots*h.cols;
@@ -29,6 +34,10 @@ pub fn gemv(bytes: &[u8], x: &[i32], out: &mut [i64], scratch: &mut [i64]) -> Re
     }
     Ok(())
 }
+}
+pub fn gemv(bytes: &[u8], x: &[i32], out: &mut [i64], scratch: &mut [i64]) -> Result<(), Error> {
+    ValidatedGraph::new(bytes)?.gemv(x,out,scratch)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -40,5 +49,8 @@ mod tests {
         assert!(gemv(&b,&[4,5],&mut y,&mut s).is_err());
         gemv(&b[..69],&[4,5],&mut y,&mut s).unwrap();
         assert_eq!(y,[41]);
+        let graph=ValidatedGraph::new(&b[..69]).unwrap();
+        graph.gemv(&[1,1],&mut y,&mut s).unwrap();
+        assert_eq!(y,[9]);
     }
 }
